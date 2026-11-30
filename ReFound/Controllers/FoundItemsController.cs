@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using ReFound.Data;
 using ReFound.Models;
@@ -73,6 +74,8 @@ namespace ReFound.Controllers
         }
 
         [HttpGet("/FoundItems/SmartSearch")]
+        [Authorize]
+        [EnableRateLimiting("ai")]
         public async Task<IActionResult> SmartSearch(string query, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(query))

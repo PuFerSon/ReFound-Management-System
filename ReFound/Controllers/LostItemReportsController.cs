@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using ReFound.Data;
 using ReFound.Models;
@@ -41,6 +43,8 @@ namespace ReFound.Controllers
             return View(await _context.LostItemReports.ToListAsync());
         }
 
+        [Authorize]
+        [EnableRateLimiting("ai")]
         public async Task<IActionResult> Details(int? id, CancellationToken cancellationToken)
         {
             if (id == null)
@@ -85,6 +89,11 @@ namespace ReFound.Controllers
 
             if (ModelState.IsValid)
             {
+                if (int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int reporterId))
+                {
+                    lostItemReport.ReporterUserId = reporterId;
+                }
+
                 if (imageFile != null && imageFile.Length > 0)
                 {
                     lostItemReport.ImagePath = await SaveImageAsync(imageFile);

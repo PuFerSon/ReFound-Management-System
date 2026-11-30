@@ -29,6 +29,12 @@ public class ApplicationDbContext : DbContext
             .HasForeignKey(c => c.FoundItemId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        modelBuilder.Entity<LostItemReport>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(r => r.ReporterUserId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         modelBuilder.Entity<ClaimRequest>()
             .HasOne<User>()
             .WithMany()
