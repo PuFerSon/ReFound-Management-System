@@ -14,4 +14,25 @@ public class ApplicationDbContext : DbContext
     public DbSet<ClaimRequest> ClaimRequests { get; set; } = null!;
     public DbSet<LostItemReport> LostItemReports { get; set; } = null!;
     public DbSet<User> Users { get; set; } = null!;
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<User>()
+            .HasIndex(u => u.Email)
+            .IsUnique();
+
+        modelBuilder.Entity<ClaimRequest>()
+            .HasOne<FoundItem>()
+            .WithMany()
+            .HasForeignKey(c => c.FoundItemId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ClaimRequest>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(c => c.ClaimantUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
 }

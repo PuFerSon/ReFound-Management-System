@@ -49,6 +49,10 @@ namespace ReFound.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ClaimantUserId");
+
+                    b.HasIndex("FoundItemId");
+
                     b.ToTable("ClaimRequests");
                 });
 
@@ -163,7 +167,24 @@ namespace ReFound.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Email")
+                        .IsUnique();
+
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("ReFound.Models.ClaimRequest", b =>
+                {
+                    b.HasOne("ReFound.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("ClaimantUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ReFound.Models.FoundItem", null)
+                        .WithMany()
+                        .HasForeignKey("FoundItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }
