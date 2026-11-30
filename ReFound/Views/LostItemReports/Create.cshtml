@@ -12,7 +12,6 @@
     <div class="col-md-5">
         <form asp-action="Create" enctype="multipart/form-data">
             <div asp-validation-summary="ModelOnly" class="text-danger"></div>
-            <input type="hidden" asp-for="Status" value="Pending" />
 
             <div class="mb-3">
                 <label asp-for="Title" class="form-label"></label>
@@ -46,7 +45,8 @@
 
             <div class="mb-3">
                 <label class="form-label">Item Photo (Optional)</label>
-                <input type="file" name="imageFile" class="form-control" accept="image/*" />
+                <input type="file" name="imageFile" class="form-control" accept=".jpg,.jpeg,.png,.webp" />
+                <span asp-validation-for="ImagePath" class="text-danger"></span>
             </div>
 
             <div class="mb-3">
