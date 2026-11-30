@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Security.Claims;
@@ -9,33 +8,34 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using ReFound.Constants;
 using ReFound.Data;
 using ReFound.Models;
+using ReFound.Services;
 
 namespace ReFound.Controllers
 {
     public class LostItemReportsController : Controller
     {
         private readonly ApplicationDbContext _context;
-        private readonly IWebHostEnvironment _env;
+        private readonly IConfiguration _configuration;
         private readonly IHttpClientFactory _httpClientFactory;
-
-        private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png", ".webp" };
-        private const long MaxFileSizeBytes = 5 * 1024 * 1024;
+        private readonly ImageStorageService _imageStorage;
 
         public LostItemReportsController(
             ApplicationDbContext context,
-            IWebHostEnvironment env,
-            IHttpClientFactory httpClientFactory)
+            IConfiguration configuration,
+            IHttpClientFactory httpClientFactory,
+            ImageStorageService imageStorage)
         {
             _context = context;
-            _env = env;
+            _configuration = configuration;
             _httpClientFactory = httpClientFactory;
+            _imageStorage = imageStorage;
         }
 
         public async Task<IActionResult> Index()
@@ -59,7 +59,7 @@ namespace ReFound.Controllers
                 return NotFound();
             }
 
-            if (lostItemReport.Status != "Found" && lostItemReport.Status != "Resolved")
+            if (lostItemReport.Status != LostReportStatuses.Found && lostItemReport.Status != LostReportStatuses.Resolved)
             {
                 ViewBag.PotentialMatches = await FindPotentialMatchesAsync(lostItemReport, cancellationToken);
             }
@@ -82,9 +82,13 @@ namespace ReFound.Controllers
         [Authorize]
         public async Task<IActionResult> Create([Bind("Title,Description,Location,DateLost,ContactInfo")] LostItemReport lostItemReport, IFormFile? imageFile)
         {
-            ValidateImageFile(imageFile);
+            var imageError = _imageStorage.ValidateImage(imageFile);
+            if (imageError != null)
+            {
+                ModelState.AddModelError("ImagePath", imageError);
+            }
 
-            lostItemReport.Status = "Pending";
+            lostItemReport.Status = LostReportStatuses.Pending;
             ModelState.Remove(nameof(LostItemReport.Status));
 
             if (ModelState.IsValid)
@@ -96,7 +100,7 @@ namespace ReFound.Controllers
 
                 if (imageFile != null && imageFile.Length > 0)
                 {
-                    lostItemReport.ImagePath = await SaveImageAsync(imageFile);
+                    lostItemReport.ImagePath = await _imageStorage.SaveImageAsync(imageFile);
                 }
 
                 _context.Add(lostItemReport);
@@ -106,7 +110,7 @@ namespace ReFound.Controllers
             return View(lostItemReport);
         }
 
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = UserRoles.Admin)]
         public async Task<IActionResult> Edit(int? id)
         {
             if (id == null)
@@ -124,7 +128,7 @@ namespace ReFound.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = UserRoles.Admin)]
         public async Task<IActionResult> Edit(int id, [Bind("Id,Title,Description,Location,DateLost,ContactInfo,Status,ImagePath")] LostItemReport lostItemReport, IFormFile? imageFile)
         {
             if (id != lostItemReport.Id)
@@ -132,7 +136,11 @@ namespace ReFound.Controllers
                 return NotFound();
             }
 
-            ValidateImageFile(imageFile);
+            var imageError = _imageStorage.ValidateImage(imageFile);
+            if (imageError != null)
+            {
+                ModelState.AddModelError("ImagePath", imageError);
+            }
 
             if (ModelState.IsValid)
             {
@@ -140,7 +148,7 @@ namespace ReFound.Controllers
                 {
                     if (imageFile != null && imageFile.Length > 0)
                     {
-                        lostItemReport.ImagePath = await SaveImageAsync(imageFile);
+                        lostItemReport.ImagePath = await _imageStorage.SaveImageAsync(imageFile);
                     }
 
                     _context.Update(lostItemReport);
@@ -162,7 +170,7 @@ namespace ReFound.Controllers
             return View(lostItemReport);
         }
 
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = UserRoles.Admin)]
         public async Task<IActionResult> Delete(int? id)
         {
             if (id == null)
@@ -182,7 +190,7 @@ namespace ReFound.Controllers
 
         [HttpPost, ActionName("Delete")]
         [ValidateAntiForgeryToken]
-        [Authorize(Roles = "Admin")]
+        [Authorize(Roles = UserRoles.Admin)]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
             var lostItemReport = await _context.LostItemReports.FindAsync(id);
@@ -198,7 +206,7 @@ namespace ReFound.Controllers
         private async Task<List<FoundItem>> FindPotentialMatchesAsync(LostItemReport report, CancellationToken cancellationToken)
         {
             var unclaimed = await _context.FoundItems
-                .Where(f => f.Status == "Unclaimed")
+                .Where(f => f.Status == FoundItemStatuses.Unclaimed)
                 .ToListAsync(cancellationToken);
 
             if (!unclaimed.Any()) return new List<FoundItem>();
@@ -222,6 +230,9 @@ namespace ReFound.Controllers
 
             try
             {
+                var ollamaUrl = (_configuration["Ollama:BaseUrl"] ?? "http://localhost:11434").TrimEnd('/');
+                var ollamaModel = _configuration["Ollama:Model"] ?? "refound-model";
+
                 var formattedItems = string.Join("\n", unclaimed.Select(i =>
                     $"ID {i.Id}: {i.ItemName} | Category: {i.Category} | Description: {i.Description} | Location: {i.LocationFound}"
                 ));
@@ -230,7 +241,7 @@ namespace ReFound.Controllers
 
                 var requestPayload = new
                 {
-                    model = "refound-model",
+                    model = ollamaModel,
                     keep_alive = "30m",
                     messages = new[]
                     {
@@ -253,7 +264,7 @@ namespace ReFound.Controllers
                 var client = _httpClientFactory.CreateClient();
                 client.Timeout = TimeSpan.FromSeconds(4);
                 var content = new StringContent(JsonSerializer.Serialize(requestPayload), Encoding.UTF8, "application/json");
-                var response = await client.PostAsync("http://localhost:11434/api/chat", content, cancellationToken);
+                var response = await client.PostAsync($"{ollamaUrl}/api/chat", content, cancellationToken);
 
                 if (response.IsSuccessStatusCode)
                 {
@@ -296,39 +307,6 @@ namespace ReFound.Controllers
         private bool LostItemReportExists(int id)
         {
             return _context.LostItemReports.Any(e => e.Id == id);
-        }
-
-        private void ValidateImageFile(IFormFile? imageFile)
-        {
-            if (imageFile == null || imageFile.Length == 0) return;
-
-            var ext = Path.GetExtension(imageFile.FileName).ToLowerInvariant();
-            if (!AllowedExtensions.Contains(ext))
-            {
-                ModelState.AddModelError("ImagePath", "Only .jpg, .jpeg, .png, and .webp image files are allowed.");
-            }
-
-            if (imageFile.Length > MaxFileSizeBytes)
-            {
-                ModelState.AddModelError("ImagePath", "Image size cannot exceed 5 MB.");
-            }
-        }
-
-        private async Task<string> SaveImageAsync(IFormFile imageFile)
-        {
-            string uploadsFolder = Path.Combine(_env.WebRootPath, "uploads");
-            Directory.CreateDirectory(uploadsFolder);
-
-            string ext = Path.GetExtension(imageFile.FileName).ToLowerInvariant();
-            string uniqueFileName = $"{Guid.NewGuid()}{ext}";
-            string filePath = Path.Combine(uploadsFolder, uniqueFileName);
-
-            using (var stream = new FileStream(filePath, FileMode.Create))
-            {
-                await imageFile.CopyToAsync(stream);
-            }
-
-            return $"/uploads/{uniqueFileName}";
         }
     }
 }
