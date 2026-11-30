@@ -49,6 +49,10 @@ namespace ReFound.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ClaimantUserId");
+
+                    b.HasIndex("FoundItemId");
+
                     b.ToTable("ClaimRequests");
                 });
 
@@ -124,6 +128,9 @@ namespace ReFound.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("ReporterUserId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -134,6 +141,8 @@ namespace ReFound.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ReporterUserId");
 
                     b.ToTable("LostItemReports");
                 });
@@ -163,7 +172,32 @@ namespace ReFound.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Email")
+                        .IsUnique();
+
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("ReFound.Models.ClaimRequest", b =>
+                {
+                    b.HasOne("ReFound.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("ClaimantUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ReFound.Models.FoundItem", null)
+                        .WithMany()
+                        .HasForeignKey("FoundItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("ReFound.Models.LostItemReport", b =>
+                {
+                    b.HasOne("ReFound.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReporterUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 #pragma warning restore 612, 618
         }

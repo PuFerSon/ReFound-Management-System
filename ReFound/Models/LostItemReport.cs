@@ -37,5 +37,7 @@ namespace ReFound.Models
 
         [Display(Name = "Item Photo")]
         public string? ImagePath { get; set; }
+
+        public int? ReporterUserId { get; set; }
     }
 }

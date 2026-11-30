@@ -429,3 +429,5 @@ FodyWeavers.xsd
 *.gguf
 *.db-shm
 *.db-wal
+*.db
+ReFound/wwwroot/uploads/

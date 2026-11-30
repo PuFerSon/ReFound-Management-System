@@ -22,37 +22,44 @@ public class AccountController : Controller
     [HttpGet]
     public IActionResult Register()
     {
-        return View();
+        return View(new RegisterViewModel());
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Register(string fullName, string email, string password)
+    public async Task<IActionResult> Register(RegisterViewModel model)
     {
-        if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        if (!ModelState.IsValid)
         {
-            ViewBag.Error = "All fields are required.";
-            return View();
+            return View(model);
         }
 
-        email = email.Trim().ToLower();
+        var email = model.Email.Trim().ToLowerInvariant();
 
         if (await _context.Users.AnyAsync(u => u.Email == email))
         {
-            ViewBag.Error = "An account with that email already exists.";
-            return View();
+            ModelState.AddModelError(nameof(model.Email), "An account with that email already exists.");
+            return View(model);
         }
 
         var user = new User
         {
-            FullName = fullName.Trim(),
+            FullName = model.FullName.Trim(),
             Email = email,
             Role = "Student"
         };
-        user.PasswordHash = _passwordHasher.HashPassword(user, password);
+        user.PasswordHash = _passwordHasher.HashPassword(user, model.Password);
 
         _context.Users.Add(user);
-        await _context.SaveChangesAsync();
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            ModelState.AddModelError(nameof(model.Email), "An account with that email already exists.");
+            return View(model);
+        }
 
         await SignInUserAsync(user);
         return RedirectToAction("Index", "Home");
@@ -61,33 +68,31 @@ public class AccountController : Controller
     [HttpGet]
     public IActionResult Login(string? returnUrl = null)
     {
-        ViewBag.ReturnUrl = returnUrl;
-        return View();
+        return View(new LoginViewModel { ReturnUrl = returnUrl });
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Login(string email, string password, string? returnUrl = null)
+    public async Task<IActionResult> Login(LoginViewModel model)
     {
-        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        if (!ModelState.IsValid)
         {
-            ViewBag.Error = "Please enter both email and password.";
-            return View();
+            return View(model);
         }
 
-        email = email.Trim().ToLower();
+        var email = model.Email.Trim().ToLowerInvariant();
         var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == email);
 
-        if (user == null || _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, password) == PasswordVerificationResult.Failed)
+        if (user == null || _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, model.Password) == PasswordVerificationResult.Failed)
         {
-            ViewBag.Error = "Invalid email or password.";
-            return View();
+            ModelState.AddModelError(string.Empty, "Invalid email or password.");
+            return View(model);
         }
 
         await SignInUserAsync(user);
 
-        if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
-            return Redirect(returnUrl);
+        if (!string.IsNullOrEmpty(model.ReturnUrl) && Url.IsLocalUrl(model.ReturnUrl))
+            return Redirect(model.ReturnUrl);
 
         return RedirectToAction("Index", "Home");
     }

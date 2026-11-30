@@ -29,18 +29,34 @@ namespace ReFound.Controllers
             if (!User.IsInRole("Admin"))
             {
                 var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
-                if (int.TryParse(userIdStr, out int userId))
+                if (!int.TryParse(userIdStr, out int userId))
                 {
-                    query = query.Where(c => c.ClaimantUserId == userId);
+                    return Forbid();
                 }
+
+                query = query.Where(c => c.ClaimantUserId == userId);
             }
 
             var claims = await query.OrderByDescending(c => c.ClaimDate).ToListAsync();
 
+            var itemIds = claims
+                .Where(c => c.FoundItemId.HasValue)
+                .Select(c => c.FoundItemId!.Value)
+                .Distinct()
+                .ToList();
+
+            var userIds = claims
+                .Where(c => c.ClaimantUserId.HasValue)
+                .Select(c => c.ClaimantUserId!.Value)
+                .Distinct()
+                .ToList();
+
             ViewBag.ItemNames = await _context.FoundItems
+                .Where(f => itemIds.Contains(f.Id))
                 .ToDictionaryAsync(f => f.Id, f => f.ItemName);
 
             ViewBag.UserNames = await _context.Users
+                .Where(u => userIds.Contains(u.Id))
                 .ToDictionaryAsync(u => u.Id, u => u.FullName);
 
             return View(claims);
@@ -138,7 +154,6 @@ namespace ReFound.Controllers
             await PopulateFoundItemsDropDown(claimRequest.FoundItemId);
             return View(claimRequest);
         }
-
         [HttpPost]
         [ValidateAntiForgeryToken]
         [Authorize(Roles = "Admin")]
@@ -148,6 +163,22 @@ namespace ReFound.Controllers
             if (claimRequest == null)
             {
                 return NotFound();
+            }
+
+            if (claimRequest.Status != "Pending")
+            {
+                return BadRequest("Only pending claims can be approved.");
+            }
+
+            bool itemAlreadyClaimed = claimRequest.FoundItemId.HasValue &&
+                await _context.ClaimRequests.AnyAsync(c =>
+                    c.FoundItemId == claimRequest.FoundItemId &&
+                    c.Id != id &&
+                    c.Status == "Approved");
+
+            if (itemAlreadyClaimed)
+            {
+                return BadRequest("This item already has an approved claim.");
             }
 
             var adminName = User.Identity?.Name ?? "Admin";
@@ -172,9 +203,20 @@ namespace ReFound.Controllers
                 return NotFound();
             }
 
+            bool wasApproved = claimRequest.Status == "Approved";
+
             claimRequest.Status = "Rejected";
             claimRequest.ResolvedAt = DateTime.Now;
             claimRequest.ResolvedBy = User.Identity?.Name ?? "Admin";
+
+            if (wasApproved && claimRequest.FoundItemId.HasValue)
+            {
+                var foundItem = await _context.FoundItems.FindAsync(claimRequest.FoundItemId.Value);
+                if (foundItem != null)
+                {
+                    foundItem.Status = "Unclaimed";
+                }
+            }
 
             await _context.SaveChangesAsync();
 
