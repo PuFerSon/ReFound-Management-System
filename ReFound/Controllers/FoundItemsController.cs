@@ -323,11 +323,20 @@ namespace ReFound.Controllers
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
             var foundItem = await _context.FoundItems.FindAsync(id);
-            if (foundItem != null)
+            if (foundItem == null)
             {
-                _context.FoundItems.Remove(foundItem);
+                return RedirectToAction(nameof(Index));
             }
 
+            bool hasClaims = await _context.ClaimRequests.AnyAsync(c => c.FoundItemId == id);
+            if (hasClaims)
+            {
+                ModelState.AddModelError(string.Empty,
+                    "This item has claim requests, so it can't be deleted. Mark it as Claimed instead.");
+                return View("Delete", foundItem);
+            }
+
+            _context.FoundItems.Remove(foundItem);
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
         }
