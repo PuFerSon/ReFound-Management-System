@@ -2,9 +2,11 @@ using ReFound.Services;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using ReFound.Data;
+using ReFound.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -52,6 +54,20 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     db.Database.EnsureCreated();
+
+    if (!db.Users.Any(u => u.Email == "zapper50015@gmail.com"))
+    {
+        var hasher = new PasswordHasher<User>();
+        var admin = new User
+        {
+            FullName = "Admin",
+            Email = "zapper50015@gmail.com",
+            Role = "Admin"
+        };
+        admin.PasswordHash = hasher.HashPassword(admin, "admin123");
+        db.Users.Add(admin);
+        db.SaveChanges();
+    }
 }
 
 if (!app.Environment.IsDevelopment())
